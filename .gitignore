@@ -1,0 +1,30 @@
+# Local data
+notes/
+config/target.env
+
+# Binaries / artifacts
+*.ozip
+*.ofp
+*.img
+*.img.xz
+*.elf
+*.mbn
+*.bin
+*.log
+*.bak
+*.so
+preload*
+!exploit/src/preload.c
+
+# exploit build artifacts
+exploit/build/
+exploit/preload.so
+
+# Python / editors
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
+*.swp
+.DS_Store
