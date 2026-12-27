@@ -1,0 +1,23 @@
+#!/bin/sh
+# pre-commit guard for this public repo.
+# Blocks staged text files that contain personal patterns. The actual
+# patterns live in an UNTRACKED local file (default: .git/personal-patterns)
+# so they are never committed; a generic email check is always applied.
+# Enable with: git config core.hooksPath .githooks
+patfile=$(git rev-parse --git-dir)/personal-patterns
+bad=0
+for f in $(git diff --cached --name-only --diff-filter=ACMR); do
+  case "$f" in
+    .githooks/*) continue;;
+    *.png|*.jpg|*.jpeg|*.webp|*.gif|*.mp4|*.so|*.apk|*.zip) continue;;
+  esac
+  if [ -f "$patfile" ] && git show ":$f" 2>/dev/null | grep -nIEf "$patfile"; then
+    echo "pre-commit: personal pattern in $f" >&2; bad=1
+  fi
+  if git show ":$f" 2>/dev/null | grep -nE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' \
+      | grep -viE 'noreply@github\.com|github\.com|@burtleburtle\.net|@blackhole\.kfki\.hu' ; then
+    echo "pre-commit: email address in $f" >&2; bad=1
+  fi
+done
+[ $bad -eq 0 ] || { echo "pre-commit: blocked (use --no-verify to override)" >&2; exit 1; }
+exit 0
