@@ -1,8 +1,13 @@
-# Device-side persistence plan (work in progress)
+# Device-side persistence plan (done)
 
 Goal: after every reboot the phone re-roots itself with no PC attached.
-Today only the host watchdog (docs/persistence.md) does this; the device-side
-BOOT_COMPLETED app got partway and stopped on the app seccomp filter.
+Result (2026-12-28): works — see docs/persistence.md section 2. The app does not
+run the exploit in its own process (app-context punch was unreliable); it connects
+to the phone's own adbd on 127.0.0.1:5555 (persist.adb.tcp.port=5555) and runs the
+exploit in shell context. 4 consecutive cold boots rooted ~2.5 min after boot.
+The host watchdog stays as a fallback.
+
+Superseded notes on the app-process attempt follow.
 
 ## What we know (2026-12-27)
 

@@ -1,9 +1,9 @@
 # Keeping root across reboots
 
 There is no persistent root partition change: the exploit has to run after every boot. Two ways
-to trigger it were tried.
+to trigger it work — the device-side boot app (no PC needed) and the host watchdog (fallback).
 
-## 1. Host watchdog (works, used)
+## 1. Host watchdog (works, fallback)
 
 `scripts/41-auto-root.sh` polls adb every 3 seconds. When a device finishes booting
 (`sys.boot_completed`) and has no `/sbin/su`, it runs `scripts/40-root-magisk.sh` once per boot
@@ -38,29 +38,53 @@ The watchdog needs the host that has adb access; it does not live on the phone.
 Log: `~/a5/notes/autoroot.log` (override with `AUTOROOT_LOG`).
 Set `ANDROID_SERIAL` if more than one device is attached.
 
-## 2. Device-side boot app (blocked)
+## 2. Device-side boot app (works, no PC needed)
 
-An app with a BOOT_COMPLETED receiver ran the exploit inside the app process
-(targetSdk 25 → SELinux domain `untrusted_app_25`, which may open /dev/ashmem and /dev/kgsl-3d0).
-It got through the leak, the punch and the cred patch, then died on:
+`bootapp/` is a small app (package `dev.ghostroot.boot`) that re-roots the phone after each
+boot with no PC attached. It does **not** run the exploit in its own process: an app process
+carries a seccomp filter, and the KCFI punch is unstable there (measured: 1 success, 1 fops
+verify miss, 2 panics — all on identical boots). Instead the app speaks the adb protocol to the
+phone's own adbd over TCP and runs the exploit in a `shell`-domain process — the same context
+as the host watchdog path, which has been reliable.
 
-```
-CRASH sig=31 (SIGSYS) syscall=149   # setresgid
-```
+How it works:
 
-Two OPPO/Android facts stop this route:
+1. Once, while rooted: `setprop persist.adb.tcp.port 5555`. adbd then listens on TCP :5555 at
+   every boot (the property is persisted by the property service in /data/property).
+2. Push the host adb **private** key to the app's external files dir:
+   `adb push ~/.android/adbkey /sdcard/Android/data/dev.ghostroot.boot/files/adbkey`.
+   No adb_keys edit is needed — that key is already in `/data/misc/adb/adb_keys` (the host is
+   authorized). The app copies it into its internal files dir on use.
+3. Build and install:
+   `cd bootapp && ./build.sh && adb install ghostboot.apk`, then
+   `adb shell pm enable --user 0 dev.ghostroot.boot`. Open the app once (it starts
+   `HoldService`); a BOOT_COMPLETED delivery happens on every following boot.
+4. On boot `BootReceiver` starts `HoldService`, which waits until uptime >= 120 s (ColorOS
+   "Athena" kills background apps ~10 s after BOOT_COMPLETED; a killed attempt mid-punch leaves
+   the kernel unsafe), then connects to 127.0.0.1:5555, authenticates (AUTH token signed as
+   adb's PKCS#1 DigestInfo over the raw token — **not** SHA1(token)), opens `shell:` and runs
+   the same `LD_PRELOAD` command as scripts/40-root-magisk.sh inside `setsid`.
 
-- App processes carry a seccomp filter. `setresgid` (149) and `mount` (40) are not in its
-  whitelist, so they kill the process with SIGSYS.
-- Every syscall of a filtered process goes through `oppo_root_check()` (the slow path), which
-  panics the device (reboot) when uid/euid/fsuid change inside a syscall that is not one of
-  setregid/setgid/setreuid/setuid/setresuid/setresgid. Shell (adb) has no filter, so the host
-  route never trips it.
+Measured: root is back ~2.5 min after boot (BOOT_COMPLETED at ~60 s → wait to 120 s → exploit
+~20 s). Verified on 4 consecutive cold boots; the rooted state stayed up 8+ minutes of polling,
+and the app's socket closing after its 600 s deadline does not drop it.
 
-Clearing the filter from kernel memory (zero `task->seccomp`, drop TIF_SECCOMP on all threads
-of the process) is implemented in `exploit/src/fops.c` but did not take effect: the runtime log
-showed `threads=1` and the SIGSYS still happened. The app was removed to avoid boot loops; the
-code for the attempt is not part of this repository.
+Notes:
+
+- Needs `/data/local/tmp/preload_cph1943.so` and `/data/local/tmp/pkg/` on the phone (the same
+  files scripts/40-root-magisk.sh pushes; both survive reboots).
+- The app itself still cannot map `/data/local/tmp/preload_cph1943.so` (SELinux
+  `untrusted_app_25`); that is why the exploit is executed through adbd's shell.
+- adbd's TCP port is reachable on the network, but authentication is required (same key check
+  as USB) and the key list is /data/misc/adb/adb_keys.
+
+Why the app-process route was dropped (kept for reference):
+
+- App seccomp (AOSP `SECCOMP_BLOCKLIST_APP.TXT`) blocks `setresgid` (149) and `mount` (40) →
+  SIGSYS. Fixed with `KCFI_NO_SETRESGID=1` and the `KCFI_UMH_MOUNT=1` uevent_helper detour.
+- After those fixes the app reached the cred patch and setresuid, but the punch itself was
+  unreliable (see numbers above) — the seccomp filter / app cgroup changes the timing. The env
+  flags remain in the exploit so the app route can still be retried later.
 
 ## Reboots after rooting (fixed)
 

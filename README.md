@@ -16,11 +16,12 @@ $ adb shell 'su -c id'
 uid=0(root) gid=0(root) groups=0(root),... context=u:r:oppo_shell:s0
 ```
 
-- Root is re-applied on every run of the exploit; the device state itself is **not** persistent.
-- A host-side watchdog script re-roots the phone automatically after each reboot (see
-  [docs/persistence.md](docs/persistence.md)).
-- A device-side BOOT_COMPLETED app was tried and abandoned: app processes carry a seccomp
-  filter that blocks the syscalls the exploit needs (details in docs/persistence.md).
+- Root is re-applied after every reboot (nothing persistent is written to the system itself).
+- Device-side: `bootapp/` (package `dev.ghostroot.boot`) re-roots the phone by itself after a
+  reboot — ~2.5 min after boot, no PC attached. It talks to the phone's own adbd on
+  127.0.0.1:5555 and runs the exploit in `shell` context. See
+  [docs/persistence.md](docs/persistence.md).
+- Host-side fallback: `scripts/41-auto-root.sh` re-roots over USB after each reboot.
 
 ## Requirements
 
@@ -83,6 +84,7 @@ Background and the pitfalls found on the way are in [docs/technical-notes.md](do
 
 ```
 exploit/        the exploit (GhostLock port for C.98) + build files
+bootapp/        device-side boot app: re-roots itself via local adbd (no PC)
 scripts/40-root-magisk.sh   build-and-run root + Magisk bootstrap
 scripts/41-auto-root.sh     host watchdog: re-root after reboot (systemd --user unit)
 docs/root-guide.md          step-by-step root/Magisk guide
