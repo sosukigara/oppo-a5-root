@@ -59,17 +59,25 @@ How it works:
    `cd bootapp && ./build.sh && adb install ghostboot.apk`, then
    `adb shell pm enable --user 0 dev.ghostroot.boot`. Open the app once (it starts
    `HoldService`); a BOOT_COMPLETED delivery happens on every following boot.
-4. On boot `BootReceiver` starts `HoldService`, which waits until uptime >= 120 s (ColorOS
+4. On boot `BootReceiver` starts `HoldService`, which waits until uptime >= 90 s (ColorOS
    "Athena" kills background apps ~10 s after BOOT_COMPLETED; a killed attempt mid-punch leaves
    the kernel unsafe), then connects to 127.0.0.1:5555, authenticates (AUTH token signed as
    adb's PKCS#1 DigestInfo over the raw token — **not** SHA1(token)), opens `shell:` and runs
-   the same `LD_PRELOAD` command as scripts/40-root-magisk.sh inside `setsid`.
+   the same `LD_PRELOAD` command as scripts/40-root-magisk.sh.
+5. The command backgrounds the exploit inside a subshell (`(setsid env ... id ... &)`), sleeps
+   2 s so `setsid()` completes, echoes `LAUNCHED` and lets the shell exit on its own. The app
+   gets `CLSE` right away, records `boot_id` and never needs the adb session again. The exploit
+   ends up with PPID 1 (own session), so later events cannot reach it.
 
-Measured: root is back ~2.5 min after boot (BOOT_COMPLETED at ~60 s → wait to 120 s → exploit
-~20 s). Verified on 4 consecutive cold boots; the rooted state stayed up 8+ minutes of polling,
-and the app's socket closing after its 600 s deadline does not drop it.
-
-Notes:
+Measured: root is back ~85 s after boot (BOOT_COMPLETED at ~60 s → wait to 90 s → exploit
+~15 s). Verified on cold boots. The detached launch also fixes a crash: if the adb session is
+closed while the shell is still alive (e.g. the app is updated with `adb install -r`, which
+kills the app), adbd kills the shell's process group; the exploit dies, and closing its
+corrupted fds panics the kernel in `__dentry_kill` (captured: `Unable to handle kernel write to
+read-only memory at virtual address 00000008`, `do_exit → __fput → dput → __dentry_kill`).
+With the shell exiting cleanly first, a reinstall while rooted leaves root up
+(tested: `adb install -r` → `Success`, `su -c id` still uid=0, exploit PID alive with PPID 1,
+no panic).
 
 - Needs `/data/local/tmp/preload_cph1943.so` and `/data/local/tmp/pkg/` on the phone (the same
   files scripts/40-root-magisk.sh pushes; both survive reboots).

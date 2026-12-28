@@ -44,8 +44,8 @@ final class GhostBoot {
              * before touching the kernel: a killed attempt mid-punch leaves
              * state that makes the next punch unsafe. */
             long up = android.os.SystemClock.elapsedRealtime();
-            Log.i("GhostBoot", "uptime_ms=" + up + " waiting if < 120000 boot=" + bid);
-            while (up < 120000) {
+            Log.i("GhostBoot", "uptime_ms=" + up + " waiting if < 90000 boot=" + bid);
+            while (up < 90000) {
                 try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
                 up = android.os.SystemClock.elapsedRealtime();
                 if (new File("/sbin/su").exists()) { Log.i("GhostBoot", "rooted while waiting"); return; }
@@ -57,12 +57,20 @@ final class GhostBoot {
              * carries a seccomp filter that destabilises the KCFI punch.
              * adbd listens on TCP 127.0.0.1:5555 (persist.adb.tcp.port) and
              * authenticates with the host key copied into files/. */
-            String cmd = "cd /data/local/tmp && setsid sh -c \"env" +
+            /* Launch detached and let the shell exit on its own: if the adb
+             * session is closed while the shell is still alive (app killed
+             * by an update, etc.) adbd kills the process group and the
+             * exploit dies -> its corrupted fds crash the kernel on exit.
+             * Keeping the shell alive for 2 s lets setsid() complete before
+             * the shell exits, so a normal exit closes the session cleanly. */
+            String cmd = "cd /data/local/tmp && (" +
+                    "setsid env" +
                     " LD_PRELOAD=./preload_cph1943.so" +
                     " KCFI_UNLOCK_CHAIN=early KCFI_MAX_ATTEMPTS=1" +
                     " KCFI_FOPS_RW=file KCFI_WRITE_ROOT=1 KCFI_HOLD_FOREVER=1" +
                     " KCFI_G29=1 KCFI_SID_PID=$(pidof adbd) id" +
-                    " > groot.log 2>&1 </dev/null\" </dev/null >/dev/null 2>&1 & echo LAUNCHED";
+                    " > groot.log 2>&1 </dev/null &)" +
+                    "; sleep 2; echo LAUNCHED";
             AdbLocal.run(key.getAbsolutePath(), cmd);
             if (bid != null) sp.edit().putString("boot_id", bid).apply();
         } catch (Throwable t) {
