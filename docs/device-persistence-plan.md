@@ -64,7 +64,8 @@ Superseded notes on the app-process attempt follow.
   after N failed attempts; adb can still disable it).
 - WP5 — end-to-end: reboot with the host unplugged, `su -c id` comes back
   within ~60 s, no host watchdog involved.
-- WP6 (parked) — EDL / ocdt bootloader unlock route.
+- WP6 (parked) — EDL / ocdt bootloader unlock route; status and next steps in
+  [docs/unlock-status.md](unlock-status.md).
 
 ## Test order
 

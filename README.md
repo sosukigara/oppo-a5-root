@@ -17,6 +17,8 @@ uid=0(root) gid=0(root) groups=0(root),... context=u:r:oppo_shell:s0
 ```
 
 - Root is re-applied after every reboot (nothing persistent is written to the system itself).
+- Bootloader: still **locked** (`ro.boot.verifiedbootstate=green`, `ro.boot.flash.locked=1`).
+  Root works without an unlock; unlock findings and next steps: [docs/unlock-status.md](docs/unlock-status.md).
 - Device-side: `bootapp/` (package `dev.ghostroot.boot`) re-roots the phone by itself after a
   reboot — ~1.5 min after boot, no PC attached. It talks to the phone's own adbd on
   127.0.0.1:5555 and runs the exploit in `shell` context. See
