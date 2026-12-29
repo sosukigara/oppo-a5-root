@@ -92,6 +92,40 @@ All attempts rebooted back to Android; `05c6:9008` never appeared on USB.
   (`0x03d3000`, `tcsr-boot-misc-detect`) when `scm_dload_supported` is false, and
   which branch ran is unknown (shutdown-time dmesg was not captured).
 
+### 6. OPPO engineer service `fastbootUnlock` (2026-12-29)
+
+`services.jar` exposes `OppoEngineerService$BinderService.fastbootUnlock(byte[], int)`,
+which calls `nativeSaveEngineerData(0xF4277, data, len)` in the vendor HAL
+`vendor.oppo.engnative.engineer@1.0-service`. The framework-side permission check
+allows only callers with appId 1000/1001 (root could `setuid(1000)` to pass it).
+
+Static analysis of the HAL (aarch64):
+- type `0xF4277` (ACTION_FASTBOOT_UNLOCK) ends in `write_file_at`: `data` is written
+  verbatim to the same block the ABL gate reads — `opporeserve1` offset `0x45A000`
+  (length ≤ 0x1000, length check only). eMMC boards would use `0x440C00`.
+- There is **no signature or field validation** in this path; the bytes and the
+  destination are exactly what root already does with `dd` on `opporeserve1` (the
+  synthetic-token test wrote the same block directly).
+- The only other unlock-adjacent action is a write-protect flag: an 8-byte value
+  (magic `0x29041CE`) at `opporeserve1` `0x42D000` — no effect on the unlock state.
+
+Conclusion: not a bypass. The service is just another way to put bytes into the
+token block; `VBVerifyFastbootUnlockVerify` still rejects them.
+
+### 7. Community claim: OPPO A11 / A11x unlocked (unverified)
+
+The XDA thread for CPH1943 (topic 4589623) has no procedure. One post
+(2025-08-25, user BaldGrid, Chinese) says the bootloader of the OPPO A11 / A11x
+(domestic A5/A9 2020, PCHM10 family, same SM6125 platform) was unlocked, then
+APatch was used for root, TWRP was ported and LineageOS flashed — and that the
+Firehose and abl images cannot be shared.
+
+No procedure, file or corroborating post was found: the user's GitHub only has the
+SM6125 kernel tree (its README assumes an already-unlocked bootloader); Coolapk,
+OPPO community and Zhihu mirrors gave nothing (the Zhihu guide page could not be
+fetched). Treated as an unverified claim. If true, the route would rely on
+non-public signed images (Firehose or unlocked abl) and would again start from EDL.
+
 ## What still works for EDL
 
 Hardware key combo (the standard Qualcomm/OPPO combination; **not verified on this
@@ -106,6 +140,24 @@ loader we hold with sha256 `eb10ff65…` is a different file — do not mix them
    `cdt`, `frp`, `devinfo`, `opporeserve1`, `misc`, `persist`),
 2. verify a read-back / restore path,
 3. only then make experiments that can brick (ABL / XBL / vbmeta / misc / CDT).
+
+## Reachability summary
+
+Every remaining unlock candidate depends on one of two things: an **EDL (9008)
+session** or a **new kernel/TEE primitive**. Everything reachable purely from the
+Android side has been tried (above) and does not change the unlock gate.
+
+| route | precondition | status |
+|---|---|---|
+| Hardware EDL key combo + F.98 firehose → backup → experiments | physical key combo | not verified yet; the only route that can produce a full backup |
+| Kernel arbitrary write → IMEM cookie → warm reset | kernel R/W from root on 4.14.117 | research in progress (KGSL / CVE-2023-33107 path); no success yet |
+| TEE / QSEECom → SCM / RPMB state | `/dev/qseecom` O_RDWR (denied from our context today) + a QSEE exploit | research |
+| Engineer service `fastbootUnlock` | root | no effect (same as `dd` to `opporeserve1` 0x45A000) |
+| ABL token / legacy token / boot-reason `0x3e`/`0x3f` | root write + reboot | token rejected by XBL VB; legacy untested (deferred); 0x3e/0x3f unreachable from root |
+| DeepTest unlock code | aged CN real-name account, model support | closed for CPH1943 |
+| Leaked unlocked ABL / firehose | public files for SM6125 / CPH1943 | none public (8-gen Snapdragon files only; unverified A11/A11x claim) |
+| fastbootd reboot test | BCB `boot-fastboot` | deferred; no `flashing unlock` in recovery |
+| F.98 upgrade | OTA install | not pursued; its gate is stricter |
 
 ## Next steps (ordered)
 
@@ -126,9 +178,13 @@ loader we hold with sha256 `eb10ff65…` is a different file — do not mix them
    review: fixed-size copies only. A synthetic token (serial/tag/permission/model)
    plus `adb reboot bootloader` still stayed out of fastboot (no direct log evidence
    of how far the parse got — the ABL log area was overwritten by the next boot).
-   Remaining ideas: legacy-format token, and the boot-reason `0x3e`/`0x3f` ABL path.
+   Remaining ideas: legacy-format token (XBL acceptance unknown; deferred 2026-12-29,
+   low expectation). The boot-reason `0x3e`/`0x3f` firmware-upgrade path is closed:
+   the boot-mode value comes from an XBL protocol (`oppoprojectversion`), not from
+   kernel restart reasons, so it is not reachable from root.
 5. **Leaked unlock assets**: no OPPO-signed unlocked ABL for SM6125 / CPH1943 found
-   publicly (the files circulating are for 8-gen Snapdragon models).
+   publicly (the files circulating are for 8-gen Snapdragon models). One unverified
+   community claim says A11/A11x were unlocked with non-public Firehose/abl (§7).
 6. **DeepTest** only if an aged, real-name CN account becomes available; whether the
    resulting code is bound to the device serial is untested.
 7. **fastbootd reboot test** — deferred (2026-12-29): recovery has no
@@ -151,7 +207,11 @@ loader we hold with sha256 `eb10ff65…` is a different file — do not mix them
 - F.98 (ColorOS 11) gate: `0x46e60`; token read wrapper `0x473a0` still selects
   `0x45a`/`0x2206`.
 - ABL boot-reason `0x3e`/`0x3f` reaches a firmware-upgrade path at `0x1a98` (not the
-  unlock gate).
+  unlock gate). The boot-mode value (w20) comes from an XBL protocol
+  (`oppoprojectversion`, GUID 0x58d4c, cached at 0x6ce04; normal boot 0x27), not
+  from the kernel restart reason, so root cannot select it.
+- Engineer service write target: `opporeserve1` `0x45A000` (same as the gate token
+  block), length ≤ 0x1000, no signature check.
 - Partitions with editable state: `misc`, `opporeserve1`, `frp`, `devinfo`,
   `cdt`, `persist`, `opporeserve2/3`.
 - Reboot timings measured: `reboot edl` → Android ~60–70 s; panic+full → ~57 s.

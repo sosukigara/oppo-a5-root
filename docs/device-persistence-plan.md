@@ -26,9 +26,10 @@ Superseded notes on the app-process attempt follow.
   permissive) can set those and have the kernel run a program outside the
   app's seccomp filter.
 - Other routes ruled out: / is read-only with verity, bootloader locked, no
-  init trigger that executes from /data. EDL 9008 for SM6125/OPPO needs an
-  authenticated firehose (public logs show "Verifying signature failed with
-  3 / Need Authentication"), so it is a dead end for now.
+  init trigger that executes from /data. EDL 9008 needs a signed firehose for this
+  product (the F.98 package ships `prog_firehose_ddr*.elf`; the route also needs the
+  hardware key combo, not yet verified on this device), so it is a dead end for
+  now — see docs/unlock-status.md.
 
 ## Fixes to try
 
