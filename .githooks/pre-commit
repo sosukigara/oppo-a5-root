@@ -19,5 +19,21 @@ for f in $(git diff --cached --name-only --diff-filter=ACMR); do
     echo "pre-commit: email address in $f" >&2; bad=1
   fi
 done
+# Commit identity: author and committer emails must be the public no-reply address
+# (and must never match the untracked personal-patterns file).
+noreply='sosukigara@users.noreply.github.com'
+for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  ident=$(git var "$who" 2>/dev/null) || { echo "pre-commit: cannot read $who" >&2; bad=1; continue; }
+  email=$(printf '%s\n' "$ident" | sed -n 's/.*<\(.*\)>.*/\1/p')
+  if [ -z "$email" ]; then
+    echo "pre-commit: cannot parse $who email" >&2; bad=1; continue
+  fi
+  if [ "$email" != "$noreply" ]; then
+    echo "pre-commit: $who email '$email' is not allowed (use $noreply)" >&2; bad=1
+  fi
+  if [ -f "$patfile" ] && printf '%s\n' "$email" | grep -qIEf "$patfile"; then
+    echo "pre-commit: $who email matches a personal pattern" >&2; bad=1
+  fi
+done
 [ $bad -eq 0 ] || { echo "pre-commit: blocked (use --no-verify to override)" >&2; exit 1; }
 exit 0
