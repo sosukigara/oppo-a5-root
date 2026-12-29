@@ -196,6 +196,23 @@ SM6125 kernel tree (its README assumes an already-unlocked bootloader); Coolapk,
 OPPO community and Zhihu mirrors gave nothing (the Zhihu guide page could not be
 fetched). Treated as an unverified claim.
 
+### 11. fastboot `flashing unlock` handler and the in-memory devinfo write — unreachable (2026-12-29 late)
+
+- The fastboot `flashing unlock` handler (`0x3b294`) does no token check itself: with
+  FRP `IsAllowUnlock=1` it shows the on-screen Unlock/Lock menu; physical-key
+  confirmation runs `0x2bd38` → `0x275f8`, which writes `devinfo[0xd]=1` in memory
+  first and only then calls the TEE write (fails -15, not reverted), so that boot
+  would run with `verifiedbootstate=orange`.
+- The only way into the ABL fastboot app is `0x33b54` ("Launching fastboot", reached
+  only when `OppoBootMode==2`). It requires serial match → model match (RPMB) →
+  `VB_Fastboot_Unlock_Verify` (RSA-2048); failure reboots (`0x114b0(0x3e)`). It has
+  no reference to devinfo or IsAllowUnlock, so neither can bypass it.
+- Tested on device: `adb reboot bootloader` → no fastboot device appears; the phone
+  reboots straight back to Android.
+- fastbootd (recovery userspace) does not touch the ABL devinfo buffer; an unlock
+  request is delegated via BCB to the next boot and hits the same `0x33b54` gate.
+- Conclusion: this route is unreachable.
+
 ## Reachability summary
 
 Every unlock candidate needs either an **OPPO-signed RSA token**, a **TEE write
@@ -213,6 +230,7 @@ accepts the 107 files of the A10 OFP, so it cannot carry a modified image.
 | Third-party / 9008 unlock services | — | none support SM6125 / CPH1943 |
 | Leaked unlocked ABL / firehose | public files | none (8-gen Snapdragon files only) |
 | fastbootd reboot test | BCB `boot-fastboot` | deferred; no `flashing unlock` in recovery |
+| fastboot `flashing unlock` (FRP IsAllowUnlock, in-memory devinfo write) | entering fastboot | unreachable: `0x33b54` token gate at "Launching fastboot" (tested: `adb reboot bootloader` never shows a fastboot device) |
 | F.98 upgrade | OTA install | not pursued; its gate is stricter |
 
 **Conclusion**: without a TEE 0-day (or an OPPO-signed unlock token) the bootloader
